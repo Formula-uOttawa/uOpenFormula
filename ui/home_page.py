@@ -325,12 +325,13 @@ class HomePage:
         """
 
         new_datasets = self.DataManager.create_dataset()
+        checkboxes ={}
         for dataset_id, dataset in new_datasets:
 
             if dpg.does_item_exist("datamanager_view"):
                 self.views["datamanager_view"].add_file(dataset_id, dataset)
 
-        with dpg.window(width= 600, no_resize=True, no_move=True, no_collapse=True, modal=True):
+        with dpg.window(width= 600, no_resize=True, no_move=True, no_collapse=True, modal=True,tag="selection_file_popup"):
             dpg.add_spacer(height=40)
             with dpg.group(horizontal=True):
                 message = f"Successfully imported {len(new_datasets)} file(s)!"
@@ -339,6 +340,11 @@ class HomePage:
                 for i, (dataset_id, dataset) in enumerate(new_datasets):
                     name_width = dpg.get_text_size(dataset.name)[0]
                     dpg.add_text(dataset.name, pos=[(600 - name_width) / 2, 95 + i * 25])
+                    checkboxes[dataset_id] = dpg.add_checkbox()
+                buttons_y = 95 + len(new_datasets) * 25 + 15
+                with dpg.group(horizontal=True, horizontal_spacing=12, pos=[214, buttons_y]):
+                     dpg.add_button(label="OK", width=80, callback=self.display_selection,user_data=checkboxes)
+                     dpg.add_button(label="Cancel", width=80, callback=dpg.delete_item("selection_file_popup"))
             dpg.add_spacer(height=40)
 
     def new_dataset(self):
