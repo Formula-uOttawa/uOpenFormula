@@ -88,3 +88,16 @@ class DataManager:
         """
         self.brake_temps = temps
 
+    def load_selected_files(self,_sender,app_data):
+        """
+        Load the multiple selected files
+        Args:
+        _sender (str or int) : file dialog given by Dear PyGui
+        app_data (dictionary) : Dear PyGui dictionnary with infromations about selection
+        """
+        for file_name,file_path in app_data["selections"]:
+            dataset =DataSet()
+            dataset.import_and_validate(file_path,file_name)
+            dataset_id = len(self.datasets)       
+            self.datasets[dataset_id] = dataset
+
