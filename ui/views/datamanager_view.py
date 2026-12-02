@@ -111,12 +111,10 @@ class DataFilesView:
 
                                 index += 1
 
-                #display the comment information
                 dpg.add_separator()
 
-                for key, value in dataset.metadata.items():
-                    if key.lower() == "comment":
-                        dpg.add_text(f"{key}: {value}", wrap=0)
+                #display the comment 
+                dpg.add_text(f"Comment: {dataset.metadata.get("Comment", "No Comment")}", wrap=0)
                                 
 
     def table(self):
