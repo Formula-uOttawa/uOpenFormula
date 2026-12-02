@@ -1,4 +1,5 @@
 import dearpygui.dearpygui as dpg
+from dataclasses import fields
 
 
 class DataFilesView:
@@ -66,6 +67,57 @@ class DataFilesView:
             with dpg.collapsing_header(tag=f"{dataset_id}_showdata_text", label=dataset.name,parent=f"{dataset_id}_showdata_window"):
                 dpg.add_separator()
                 dpg.add_text("Dataset information")
+
+                #get the midpoint of the metadata dict
+                size = len(dataset.metadata)
+                if "Comment" in dataset.metadata:
+                     size -= 1
+
+                midpoint = (size + 1)//2
+
+                with dpg.table(
+                    header_row=False,
+                    policy=dpg.mvTable_SizingStretchSame
+                ):
+                    dpg.add_table_column()
+                    dpg.add_table_column()
+
+                    #display the metadata 
+                    with dpg.table_row():
+
+                        # Left column
+                        with dpg.group():
+                            index = 0
+
+                            for key, value in dataset.metadata.items():
+                                if key.lower() == "comment":
+                                    continue
+
+                                if index < midpoint:
+                                    dpg.add_text(f"{key}: {value}")
+
+                                index += 1
+
+                        # Right column
+                        with dpg.group():
+                            index = 0
+
+                            for key, value in dataset.metadata.items():
+                                if key.lower() == "comment":
+                                    continue
+
+                                if index >= midpoint:
+                                    dpg.add_text(f"{key}: {value}")
+
+                                index += 1
+
+                #display the comment information
+                dpg.add_separator()
+
+                for key, value in dataset.metadata.items():
+                    if key.lower() == "comment":
+                        dpg.add_text(f"{key}: {value}", wrap=0)
+                                
 
     def table(self):
         """

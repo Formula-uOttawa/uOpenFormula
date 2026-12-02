@@ -1,7 +1,6 @@
 import os
 import pandas as pd
 
-
 class DataSet:
     """ 
     Turns a csv into a dataset.
@@ -110,12 +109,14 @@ class DataSet:
 
                 key, value = s.split(',', 1)
                 metadata[key.strip().strip('"')] = value.strip().strip('"')
-        
+
+                       
         if self.header_index is None:
             raise ValueError("Header row starting with 'Time' not found.")
         
         self.metadata = metadata
         print("[DEBUG] Metadata extracted:", self.metadata)
+        
 
     def _validate_not_all_zero(self):
         """
