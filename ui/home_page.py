@@ -40,6 +40,8 @@ class HomePage:
         nav_stack (String): Current Root node.
         views (List): Holds the tags of all current views created.
         message (String): The message displayed on home view.
+        selected_dataset_ids (List) : history of selected files
+        current_active_view(str) : view that i currently active
 
     """
 
@@ -51,8 +53,13 @@ class HomePage:
 
         Args:
             DataManager (DataManager): The DataManager object created in Runtime.
+            selected_dataset_ids (List) : history of selected files
+            current_active_view(str) : view that i currently active
+
         """
         self.DataManager = DataManager
+        self.selected_dataset_ids = []
+        self.current_active_view = "home"
 
     def nav_themes(self):
         """
@@ -132,6 +139,10 @@ class HomePage:
             # Don't push to stack or redraw — just switch view and highlight
             self._switch_main_view(view_key)
             self._update_highlights(view_key)
+            view = self.views.get(view_key)
+            # When switching views a pop up to select files appears
+            if getattr(view, "max_files", 0) > 0:
+                 self.show_imported_files(view)
         else:
             self.nav_stack.append(view_key)
             self._refresh_sidebar()
@@ -167,6 +178,7 @@ class HomePage:
         """
         Show only the window matching view_key, hide all others.
         """
+        self.current_active_view = view_key
 
         dpg.configure_item("home_view", show=(view_key == "home"))
 
@@ -330,21 +342,29 @@ class HomePage:
 
             if dpg.does_item_exist("datamanager_view"):
                 self.views["datamanager_view"].add_file(dataset_id, dataset)
-
+        if dpg.does_item_exist("selection_file_popup"):
+            dpg.delete_item("selection_file_popup")
         with dpg.window(width= 600, no_resize=True, no_move=True, no_collapse=True, modal=True,tag="selection_file_popup"):
             dpg.add_spacer(height=40)
-            with dpg.group(horizontal=True):
-                message = f"Successfully imported {len(new_datasets)} file(s)!"
-                text_width = dpg.get_text_size(message)[0]
-                dpg.add_text( message, pos=[(600 - text_width) / 2, 70])
-                for i, (dataset_id, dataset) in enumerate(new_datasets):
+            message = f"Successfully imported {len(new_datasets)} file(s)!"
+            text_width = dpg.get_text_size(message)[0]
+            dpg.add_text( message, pos=[(600 - text_width) / 2, 70])
+            
+            for i, (dataset_id, dataset) in enumerate(new_datasets):
+                    
                     name_width = dpg.get_text_size(dataset.name)[0]
-                    dpg.add_text(dataset.name, pos=[(600 - name_width) / 2, 95 + i * 25])
-                    checkboxes[dataset_id] = dpg.add_checkbox()
-                buttons_y = 95 + len(new_datasets) * 25 + 15
-                with dpg.group(horizontal=True, horizontal_spacing=12, pos=[214, buttons_y]):
-                     dpg.add_button(label="OK", width=80, callback=self.display_selection,user_data=checkboxes)
-                     dpg.add_button(label="Cancel", width=80, callback=dpg.delete_item("selection_file_popup"))
+                    row_width = name_width + 30
+                    row_x = (600 - row_width) / 2                    
+                    with dpg.group(horizontal=True, pos=[row_x, 95 + i * 25]):
+                         dpg.add_text(dataset.name, pos=[(600 - name_width) / 2, 95 + i * 25])
+                         checkboxes[dataset_id] = dpg.add_checkbox()
+            error_y = 95 + len(checkboxes) * 25
+            dpg.add_text("",tag="selection_error",color=(255, 100, 100, 255),pos=[20, error_y],)
+            buttons_y = error_y + 30
+            with dpg.group(horizontal=True, horizontal_spacing=12, pos=[214, buttons_y]):
+                     view = self.views.get(self.current_active_view)
+                     dpg.add_button(label="OK", width=80, callback=self.display_selection,user_data=(checkboxes,view))
+                     dpg.add_button(label="Cancel", width=80, callback=lambda:dpg.delete_item("selection_file_popup"))
             dpg.add_spacer(height=40)
 
     def new_dataset(self):
@@ -557,6 +577,69 @@ class HomePage:
                 dpg.get_frame_count() +2,
                 lambda *args: self.positon_motm()
             )
+    def display_selection(self, _sender, _app_data, user_data):
+        
+        checkboxes, view = user_data;        
+        selected_ids = []
+        max_files = getattr(view, "max_files", 0)
+        for dataset_id, checkbox_id in checkboxes.items():
+                    if dpg.get_value(checkbox_id):
+                        selected_ids.append(dataset_id)
+        if not selected_ids or len(selected_ids) > max_files:
+            print(view)
+            if max_files == 0:
+                message = "This view does not accept files."
+                print(view)
+            elif not checkboxes:
+                message = "No files are available to select."
+            elif not selected_ids:
+                message = "Select at least one file."
+            elif len(selected_ids) > max_files:
+                message = f"Select at most {max_files} files. You selected {len(selected_ids)}."
+            else:
+                message = ""
+            dpg.set_value("selection_error", message)
+            if message:
+                return
+        view.selected_dataset_ids = list(selected_ids)
+        if view is self.views.get("power_oilstarv"):
+            graph = view.current_graph or "Rpm vs Oil Pressure plot"
+            view.update_tab(graph, selected_ids)
+            view.show_graph(graph)
+
+            if dpg.does_item_exist("oil_starvation_placeholder"):
+                dpg.hide_item("oil_starvation_placeholder")
+
+        dpg.delete_item("selection_file_popup")
+
+    def show_imported_files(self,view):
+         
+        checkboxes ={} 
+        if dpg.does_item_exist("selection_file_popup"):
+                    dpg.delete_item("selection_file_popup")
+        with dpg.window(width= 600, no_resize=True, no_move=True, no_collapse=True, modal=True,tag="selection_file_popup"):
+                    dpg.add_spacer(height=40)
+                    message = f"Successfully imported {len(self.DataManager.datasets.items())} file(s)!"
+                    text_width = dpg.get_text_size(message)[0]
+                    dpg.add_text( message, pos=[(600 - text_width) / 2, 70])
+                    
+                    for i, (dataset_id, dataset) in enumerate(self.DataManager.datasets.items()):
+                            
+                            name_width = dpg.get_text_size(dataset.name)[0]
+                            row_width = name_width + 30
+                            row_x = (600 - row_width) / 2                    
+                            with dpg.group(horizontal=True, pos=[row_x, 95 + i * 25]):
+                                 dpg.add_text(dataset.name)
+                                 checkboxes[dataset_id] = dpg.add_checkbox(
+                                             default_value=dataset_id in view.selected_dataset_ids    )
+                    error_y = 95 + len(checkboxes) * 25
+                    dpg.add_text("",tag="selection_error",color=(255, 100, 100, 255),pos=[20, error_y],)
+                    buttons_y = error_y + 30
+                    with dpg.group(horizontal=True, horizontal_spacing=12, pos=[214, buttons_y]):
+                             dpg.add_button(label="OK", width=80, callback=self.display_selection,user_data=(checkboxes,view))
+                             dpg.add_button(label="Cancel", width=80, callback=lambda:dpg.delete_item("selection_file_popup"))
+                    dpg.add_spacer(height=40)
+        
             
 
 

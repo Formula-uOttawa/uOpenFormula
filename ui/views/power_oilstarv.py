@@ -24,6 +24,7 @@ class OilStarvationView:
         long_g (List): Longitudinal G-force data column from DataFrame.
         long_g_scaled (List): Longitudinal G-force data column from DataFrame X 10.
         rad_temp (List): Coolant Temperature data column from DataFrame.
+        selected_ids_by_graph (Dict) : Stores the selected dataset IDs for each graph.
     """
 
     def __init__(self, DataManager):
@@ -34,11 +35,15 @@ class OilStarvationView:
             DataManager (DataManager): Location to DataManager.
         """
 
-            
-        self.ds = DataManager.get_dataset(0)
-        self.df = self.ds.df
-        self.path = self.ds.path
+        self.max_files = 2  # Temporary limit for testing
+        self.ds = None
+        self.DataManager = DataManager
+        self.selected_dataset_ids=[]
+        self.df = None
+        self.path = ""
         self.current_graph = None  # Holds the tag of the current graph being shown.
+        self.plotted_ids_by_graph = {}
+        self.selected_ids_by_graph = {}
 
         # The Default Limits for Oil Pressures
         self.oil_default_upper = [0,29,45,60,70,85,95,100,110,115]
@@ -48,7 +53,148 @@ class OilStarvationView:
         self.oil_operating_upper = [0,29,45,60,70,85,95,100,110,115]
         self.oil_operating_lower = [0,10,14,14,30,60,70,75,75,75]
         self.oil_operating_RPM = [0,1000,2000,3000,4000,6000,8000,10000,12000,14000]
-        
+
+    def update_graph(
+        self, selected_ids, tag, x_el, y_el, parent_el, *,
+        add_series, y_scale=1.0, calculated=None, label=None, **series_options,
+    ):
+        previous_ids = self.plotted_ids_by_graph.get(tag, set())
+        current_ids = set(selected_ids)
+
+        for dataset_id in previous_ids - current_ids:
+            series_tag = f"{tag}{dataset_id}"
+            if dpg.does_item_exist(series_tag):
+                dpg.delete_item(series_tag)
+
+        for dataset_id in selected_ids:
+            dataset = self.DataManager.get_dataset(dataset_id)
+            series_tag = f"{tag}{dataset_id}"
+
+            if calculated is None:
+                x = dataset.df[x_el].tolist()
+                y = (dataset.df[y_el] * y_scale).tolist()
+            else:
+                x = calculated[dataset_id][x_el]
+                y = calculated[dataset_id][y_el]
+
+            if dpg.does_item_exist(series_tag):
+                dpg.set_value(series_tag, [x, y])
+            else:
+                series_label = f"{label} — {dataset.name}" if label else dataset.name
+                add_series(
+                    x=x, y=y, tag=series_tag, label=series_label,
+                    parent=parent_el, **series_options,
+                )
+
+        self.plotted_ids_by_graph[tag] = current_ids
+
+    def update_rpm_vs_oil(self, selected_ids):
+        self.update_graph(
+            selected_ids=selected_ids, tag="oil_rpm_pressure_",
+            x_el="ECU RPM", y_el="ECU OIL P", parent_el="y_axis_rpm_vs_oil",
+            add_series=dpg.add_scatter_series, y_scale=14.504,
+        )
+
+    def update_gforces_and_oil(self, selected_ids):
+        self.update_graph(
+            selected_ids=selected_ids, tag="gforce_oil_",
+            x_el="Time", y_el="ECU OIL P", parent_el="y_axis_Gforce_and_oil",
+            add_series=dpg.add_line_series, y_scale=14.504, label="Oil pressure (PSI)",
+        )
+        self.update_graph(
+            selected_ids=selected_ids, tag="gforce_longitudinal_",
+            x_el="Time", y_el="GPS LonAcc", parent_el="y_axis_Gforce_and_oil",
+            add_series=dpg.add_line_series, y_scale=10, label="Longitudinal G × 10",
+        )
+        self.update_graph(
+            selected_ids=selected_ids, tag="gforce_lateral_",
+            x_el="Time", y_el="GPS LatAcc", parent_el="y_axis_Gforce_and_oil",
+            add_series=dpg.add_line_series, y_scale=10, label="Lateral G × 10",
+        )
+    def _get_oil_results(self, selected_ids, fields):
+        results = {}
+
+        for dataset_id in selected_ids:
+            self.df = self.DataManager.get_dataset(dataset_id).df
+            self.time = self.df["Time"].tolist()
+            self.rpm = self.df["ECU RPM"].tolist()
+            self.oil_pressure = (self.df["ECU OIL P"] * 14.504).tolist()
+            self.oil_p_scaled = [value * 100 for value in self.oil_pressure]
+            self.lat_g = self.df["GPS LatAcc"].tolist()
+            self.long_g = self.df["GPS LonAcc"].tolist()
+            self.lat_g_scaled = [value * 10 for value in self.lat_g]
+            self.long_g_scaled = [value * 10 for value in self.long_g]
+            self.rad_temp = (self.df["ECU ECT"] * 100).tolist()
+
+            classify_oil_values(self)
+            results[dataset_id] = {
+                field: list(getattr(self, field)) for field in fields
+            }
+
+        return results
+
+    def update_rpm_and_oil(self, selected_ids):
+        series = (
+            ("rpm_time_", "rpm", "RPM"),
+            ("oil_time_", "oil_p_scaled", "Oil pressure (PSI) × 100"),
+            ("temp_time_", "rad_temp", "Temperature (°C) × 100"),
+            ("oil_upper_time_", "oil_upper_timed", "Oil pressure upper limit"),
+            ("oil_lower_time_", "oil_lower_timed", "Oil pressure lower limit"),
+            ("oil_excess_time_", "pressure_excess", "Excess oil pressure"),
+        )
+        fields = ["time"] + [field for _, field, _ in series]
+        results = self._get_oil_results(selected_ids, fields)
+
+        for tag, field, label in series:
+            self.update_graph(
+                selected_ids=selected_ids, tag=tag, x_el="time",
+                y_el=field, parent_el="y_axis_rpm_and_oil",
+                add_series=dpg.add_line_series, calculated=results, label=label,
+            )
+
+    def update_low_oil_events(self, selected_ids):
+        series = (
+            ("oil_low_", "lat_g_low", "lon_g_low", "Low pressure"),
+            ("oil_normal_", "lat_g_normal", "lon_g_normal", "Normal pressure"),
+            ("oil_high_", "lat_g_high", "lon_g_high", "High pressure"),
+        )
+        fields = [field for _, x, y, _ in series for field in (x, y)]
+        results = self._get_oil_results(selected_ids, fields)
+
+        for tag, x, y, label in series:
+            self.update_graph(
+                selected_ids=selected_ids, tag=tag, x_el=x,
+                y_el=y, parent_el="y_axis_Gforce_low_oil",
+                add_series=dpg.add_scatter_series, calculated=results, label=label,
+            )
+
+    def update_oil_distribution(self, selected_ids):
+        x = "starvation_distrobution_keys"
+        y = "starvation_distrobution_percentages"
+        results = self._get_oil_results(selected_ids, [x, y])
+
+        self.update_graph(
+            selected_ids=selected_ids, tag="oil_distribution_bars_", x_el=x,
+            y_el=y, parent_el="Starvation_percentage_axis",
+            add_series=dpg.add_bar_series, calculated=results, weight=6.0,
+        )
+        self.update_graph(
+            selected_ids=selected_ids, tag="oil_distribution_line_", x_el=x,
+            y_el=y, parent_el="Starvation_percentage_axis",
+            add_series=dpg.add_line_series, calculated=results,
+        )
+    def update_tab(self, graph, selected_ids):
+        # Gives each graph tag its update method
+        update_methods = {
+            "Rpm vs Oil Pressure plot": self.update_rpm_vs_oil,
+            "Rpm & Oil Pressure graph": self.update_rpm_and_oil,
+            "G-forces & Oil Pressure graph": self.update_gforces_and_oil,
+            "G-forces & Low Oil Pressure plot": self.update_low_oil_events,
+            "Oil Starvation distrobution Graph": self.update_oil_distribution,
+        }
+        #Upades the tab selected
+        update_methods[graph](selected_ids)
+        self.selected_ids_by_graph[graph] = list(selected_ids)
     def show_graph(self, showing_graph):
 
         """
@@ -57,7 +203,13 @@ class OilStarvationView:
         Args: 
             showing_graph (string): The tag of the window you want to display.
         """ 
-
+        if not dpg.does_item_exist(showing_graph):
+             print(f"Graph hasn't been created yet: {showing_graph}")
+             return
+        
+        plotted_ids = self.selected_ids_by_graph.get(showing_graph, [])
+        if self.selected_dataset_ids and plotted_ids != self.selected_dataset_ids:
+            self.update_tab(showing_graph, self.selected_dataset_ids)
 
         # Hides current graph
         if self.current_graph is not None :
@@ -74,20 +226,130 @@ class OilStarvationView:
         Args:
             parent_tag (String): Tag of the view window.
         """
-
-        if self.path == "":
+        self.parent_tag = parent_tag
              
-            dpg.add_text("Oil Starvation Analysis", parent=parent_tag)
-            dpg.add_separator(parent=parent_tag)
-            dpg.add_text("Load a file to see data.", 
-                     tag="oil_starvation_placeholder", parent=parent_tag) 
-        else:
-            self.refresh()
+        dpg.add_text("Oil Starvation Analysis", parent=parent_tag)
+        dpg.add_separator(parent=parent_tag)
+        dpg.add_text("Load a file to see data.",tag="oil_starvation_placeholder", parent=parent_tag) 
+        
+        with dpg.child_window(tag="Rpm vs Oil Pressure plot", show=False, border = False, parent=parent_tag):
+                    with dpg.plot(label="Rpm vs Oil Pressure", height=-1, width=-1, crosshairs=True):
+                                    
+                        dpg.add_plot_legend()
+                        
+                                        
+                        dpg.add_plot_axis(dpg.mvXAxis, label="RPM")
+                        dpg.add_plot_axis(dpg.mvYAxis, label="Oil Pressure", tag="y_axis_rpm_vs_oil")
+                        
+        
+                        dpg.add_line_series(x=self.oil_operating_RPM,
+                                            y=self.oil_operating_upper, 
+                                            tag="rpm vs oil upper",
+                                            label="Oil Pressure Upper Limit (PSI)", 
+                                            parent="y_axis_rpm_vs_oil"
+                                            )
+                        
+                        dpg.add_line_series(x=self.oil_operating_RPM, 
+                                            y=self.oil_operating_lower, 
+                                            tag="rpm vs oil lower",
+                                            label="Oil Pressure Lower Limit (PSI)", 
+                                            parent="y_axis_rpm_vs_oil"
+                                            )
+        with dpg.child_window(tag="G-forces & Oil Pressure graph", show=False, border=False, parent=parent_tag):
+          with dpg.plot(label="G-forces & Oil Pressure", height=-1, width=-1, crosshairs=True):
+             dpg.add_plot_legend()
+             dpg.add_plot_axis(dpg.mvXAxis, label="Time")
+             dpg.add_plot_axis(dpg.mvYAxis, label="", tag="y_axis_Gforce_and_oil")
+             dpg.add_line_series(x=[], y=[], label="Oil Pressure (PSI)", parent="y_axis_Gforce_and_oil",tag="gforce_oil_pressure")
+        with dpg.child_window(tag="Rpm & Oil Pressure graph", show=False, border=False, parent=parent_tag):
+          with dpg.plot(label="Rpm & Oil Pressure", height=-1, width=-1, crosshairs=True):
+               dpg.add_plot_legend()
+               dpg.add_plot_axis(dpg.mvXAxis, label="Time", tag="x_axis_rpm_and_oil")
+               dpg.add_plot_axis(dpg.mvYAxis, label="", tag="y_axis_rpm_and_oil")
+               dpg.add_line_series([], [], tag="s_oil_scaled", label="Oil Pressure (PSI) X 100", parent="y_axis_rpm_and_oil")
+               dpg.add_line_series([], [], tag="s_rpm", label="RPM", parent="y_axis_rpm_and_oil")
+               dpg.add_line_series([], [], tag="Oil Upper Limit Timed", label="Oil Pressure Upper Limit", parent="y_axis_rpm_and_oil")
+               dpg.add_line_series([], [], tag="Oil Lower Limit Timed", label="Oil Pressure Lower Limit", parent="y_axis_rpm_and_oil")
+               dpg.add_line_series([], [], tag="Excess Oil Pressure", label="Excess Oil Pressure", parent="y_axis_rpm_and_oil")
+               dpg.add_line_series([], [], tag="s_temp", label="Temp (C) X 100", parent="y_axis_rpm_and_oil")
+
+        with dpg.child_window(tag="G-forces & Low Oil Pressure plot", show=False, border=False, parent=parent_tag):
+            with dpg.plot(label="G-forces & Low Oil Pressure Events", height=-1, width=-1, crosshairs=True):
+              dpg.add_plot_legend()
+              dpg.add_plot_axis(dpg.mvXAxis, label="<-- Turning Right / Turning Left -->", tag="x_axis_Gforce_low_oil")
+              dpg.add_plot_axis(dpg.mvYAxis, label="<-- Braking / Accelerating -->", tag="y_axis_Gforce_low_oil")
+              dpg.add_scatter_series([], [], tag="Oil Pressure Low", label="Oil Pressure Low", parent="y_axis_Gforce_low_oil")
+              dpg.add_scatter_series([], [], tag="Oil Pressure Normal", label="Oil Pressure Normal", parent="y_axis_Gforce_low_oil")
+              dpg.add_scatter_series([], [], tag="Oil Pressure High", label="Oil Pressure High", parent="y_axis_Gforce_low_oil")
+        with dpg.child_window(tag="Oil Starvation distrobution Graph", show=False, border=False, parent=parent_tag):
+             with dpg.plot(label="Oil Starvation Distrobution", height=-1, width=-1, crosshairs=True):
+                dpg.add_plot_legend()
+                dpg.add_plot_axis(dpg.mvXAxis, label="Oil pressure excess", tag="x_axis_starvation")
+                dpg.add_plot_axis(dpg.mvYAxis, label="Percentage of starvation in Pressure Zone", tag="Starvation_percentage_axis")
+                dpg.add_bar_series([], [], parent="Starvation_percentage_axis", tag="Starvation Distrobution Bars", weight=6.0)
+                dpg.add_line_series([], [], parent="Starvation_percentage_axis", tag="Starvation distrobution line")
+        for tag, color in [("Oil Pressure Low", (255,0,0,255)), ("Oil Pressure Normal", (0,255,0,255)), ("Oil Pressure High", (143,0,255,255))]:
+            with dpg.theme() as th:
+                with dpg.theme_component(dpg.mvScatterSeries):
+                    dpg.add_theme_color(dpg.mvPlotCol_MarkerFill, color, category=dpg.mvThemeCat_Plots)
+                    dpg.add_theme_color(dpg.mvPlotCol_MarkerOutline, color, category=dpg.mvThemeCat_Plots)
+            dpg.bind_item_theme(tag, th)
+               
+     
+    
+              
+        
+
+
+    # Creates graph selection menu bar.
+        with dpg.menu_bar(tag="Oil Starvation Menu Bar",parent=parent_tag):
+                dpg.add_menu_item(label="Rpm & Oil Pressure", callback=lambda:self.show_graph("Rpm & Oil Pressure graph"))
+                dpg.add_menu_item(label="G-forces & Oil Pressure", callback=lambda:self.show_graph("G-forces & Oil Pressure graph"))
+                dpg.add_menu_item(label="G-forces & Low Oil Pressure Events", callback=lambda:self.show_graph("G-forces & Low Oil Pressure plot"))
+                dpg.add_menu_item(label="Rpm vs Oil Pressure", callback=lambda:self.show_graph("Rpm vs Oil Pressure plot"))
+                dpg.add_menu_item(label="Oil Starvation Distrobution Graph", callback=lambda:self.show_graph("Oil Starvation distrobution Graph"))
+    
+    
+                #Creates drop down to change pressure limits.
+                with dpg.menu(tag="Change Safe Pressure Range", label="Change Safe Pressure Range"):  
+                    with dpg.group(horizontal=True):
+                        dpg.add_button(label="Update", callback=lambda: self.update_graphs(), width = 185)
+                        dpg.add_button(label="Reset", callback=lambda: self.reset_oil_ranges(), width = 185)
+    
+                    for i in range(len(self.oil_operating_RPM)):
+    
+                        dpg.add_text(f"{self.oil_operating_RPM[i]} RPM")
+    
+                        with dpg.group(horizontal=True):
+                            dpg.add_input_float(
+                                tag = f"lower_{i}",
+                                label = "Lower",
+                                width = 140,
+                                default_value = self.oil_operating_lower[i],
+                                min_value=0,
+                                min_clamped=True,
+                                step = 1.0
+                            )
+    
+                            dpg.add_input_float(
+                                tag = f"upper_{i}",
+                                label = "Upper",
+                                width = 140,
+                                default_value = self.oil_operating_upper[i],
+                                min_value=0,
+                                min_clamped=True,
+                                step = 1.0
+                            )
+    
+    
+        
 
     def reset_oil_graphs(self):
         """
         Updates graphs in the Oil Starvation View.
         """
+        if self.df is None:
+            return
 
         
         classify_oil_values(self)  # Calls function to recalulate data
@@ -145,227 +407,29 @@ class OilStarvationView:
         self.reset_oil_graphs()  # Updates graphs with new limits.
 
     def refresh(self):
-        """
-        Called after new data loads to update content.
-        """
+     if self.df is None:
+        return
+     if dpg.does_item_exist("oil_starvation_placeholder"):
+        dpg.delete_item("oil_starvation_placeholder")
 
-        if dpg.does_item_exist("oil_starvation_placeholder"):
-            dpg.delete_item("oil_starvation_placeholder")
-        
-        # Pulls needed data from pandas dataframe.
-        self.time = self.df["Time"].tolist()
-        self.rpm = self.df["ECU RPM"].tolist()
-        self.oil_pressure = (self.df["ECU OIL P"] * 14.504).tolist()
-        self.oil_p_scaled = (self.df["ECU OIL P"] * 14.504 * 100).tolist()
-        self.lat_g = self.df["GPS LatAcc"].tolist()
-        self.lat_g_scaled = (self.df["GPS LatAcc"] * 10).tolist()
-        self.long_g_scaled = (self.df["GPS LonAcc"] * 10).tolist()
-        self.long_g = self.df["GPS LonAcc"].tolist()
-        self.rad_temp = (self.df["ECU ECT"] * 100).tolist()
-        classify_oil_values(self)
-                                 
-                                  
-        # Creates graph selection menu bar.
-        with dpg.menu_bar(tag="Oil Starvation Menu Bar"):
-            dpg.add_menu_item(label="Rpm & Oil Pressure", callback=lambda:self.show_graph("Rpm & Oil Pressure graph"))
-            dpg.add_menu_item(label="G-forces & Oil Pressure", callback=lambda:self.show_graph("G-forces & Oil Pressure graph"))
-            dpg.add_menu_item(label="G-forces & Low Oil Pressure Events", callback=lambda:self.show_graph("G-forces & Low Oil Pressure plot"))
-            dpg.add_menu_item(label="Rpm vs Oil Pressure", callback=lambda:self.show_graph("Rpm vs Oil Pressure plot"))
-            dpg.add_menu_item(label="Oil Starvation Distrobution Graph", callback=lambda:self.show_graph("Oil Starvation distrobution Graph"))
+     self.time = self.df["Time"].tolist()
+     self.rpm = self.df["ECU RPM"].tolist()
+     self.oil_pressure = (self.df["ECU OIL P"] * 14.504).tolist()
+     dpg.set_value("gforce_oil_pressure", [self.time, self.oil_pressure])
+     self.oil_p_scaled = (self.df["ECU OIL P"] * 14.504 * 100).tolist()
+     self.lat_g = self.df["GPS LatAcc"].tolist()
+     self.lat_g_scaled = (self.df["GPS LatAcc"] * 10).tolist()
+     self.long_g = self.df["GPS LonAcc"].tolist()
+     self.long_g_scaled = (self.df["GPS LonAcc"] * 10).tolist()
+     self.rad_temp = (self.df["ECU ECT"] * 100).tolist()
+     classify_oil_values(self)
 
+     dpg.set_value("s_oil_scaled", [self.time, self.oil_p_scaled])
+     dpg.set_value("s_rpm", [self.time, self.rpm])
+     dpg.set_value("s_temp", [self.time, self.rad_temp])
+     self.reset_oil_graphs()  
+     dpg.set_value("Starvation Distrobution Bars", [self.starvation_distrobution_keys, self.starvation_distrobution_percentages])
+     dpg.set_value("Starvation distrobution line", [self.starvation_distrobution_keys, self.starvation_distrobution_percentages])
 
-            #Creates drop down to change pressure limits.
-            with dpg.menu(tag="Change Safe Pressure Range", label="Change Safe Pressure Range"):  
-                with dpg.group(horizontal=True):
-                    dpg.add_button(label="Update", callback=lambda: self.update_graphs(), width = 185)
-                    dpg.add_button(label="Reset", callback=lambda: self.reset_oil_ranges(), width = 185)
-
-                for i in range(len(self.oil_operating_RPM)):
-
-                    dpg.add_text(f"{self.oil_operating_RPM[i]} RPM")
-
-                    with dpg.group(horizontal=True):
-                        dpg.add_input_float(
-                            tag = f"lower_{i}",
-                            label = "Lower",
-                            width = 140,
-                            default_value = self.oil_operating_lower[i],
-                            min_value=0,
-                            min_clamped=True,
-                            step = 1.0
-                        )
-
-                        dpg.add_input_float(
-                            tag = f"upper_{i}",
-                            label = "Upper",
-                            width = 140,
-                            default_value = self.oil_operating_upper[i],
-                            min_value=0,
-                            min_clamped=True,
-                            step = 1.0
-                        )
-
-                    dpg.add_separator()
-
-                
-        
-        with dpg.child_window(tag="Rpm & Oil Pressure graph", show=False, border=False):
-            with dpg.plot(label="Rpm & Oil Pressure", height=-1, width=-1, crosshairs=True):
-                    
-                dpg.add_plot_legend()
-        
-                        
-                dpg.add_plot_axis(dpg.mvXAxis, label="Time")
-                dpg.add_plot_axis(dpg.mvYAxis, label="", tag="y_axis_rpm_and_oil")
-                dpg.add_line_series(x=self.time, y=self.oil_p_scaled, label="Oil Pressure (PSI) X 100", parent="y_axis_rpm_and_oil")
-                dpg.add_line_series(x=self.time, y=self.rpm, label="RPM", parent="y_axis_rpm_and_oil")
-                dpg.add_line_series(x=self.time, y=self.oil_upper_timed, tag = "Oil Upper Limit Timed", label="Oil Pressure Upper Limit", parent="y_axis_rpm_and_oil")
-                dpg.add_line_series(x=self.time, y=self.oil_lower_timed, tag = "Oil Lower Limit Timed", label="Oil Pressure Lower Limit", parent="y_axis_rpm_and_oil")
-                dpg.add_line_series(x=self.time, y=self.pressure_excess, tag = "Excess Oil Pressure", label=f"Excess Oil Pressure ({self.avg_excess:.1f})", parent="y_axis_rpm_and_oil")
-                dpg.add_line_series(x=self.time, y=self.rad_temp, label="Temp (C) X 100", parent="y_axis_rpm_and_oil")
-                
-        with dpg.child_window(tag="G-forces & Oil Pressure graph", show=False, border=False):
-                            
-            with dpg.plot(label="G-forces & Oil Pressure", height=-1, width=-1, crosshairs=True):
-                            
-                dpg.add_plot_legend()
-                
-                                
-                dpg.add_plot_axis(dpg.mvXAxis, label="Time")
-                dpg.add_plot_axis(dpg.mvYAxis, label="", tag="y_axis_Gforce_and_oil")
-                dpg.add_line_series(x=self.time, y=self.oil_pressure, label="Oil Pressure (PSI)", parent="y_axis_Gforce_and_oil")
-                dpg.add_line_series(x=self.time, y=self.long_g_scaled, label="longitudinal G (Forward/Backward) X 10", parent="y_axis_Gforce_and_oil")
-                dpg.add_line_series(x=self.time, y=self.lat_g_scaled, label="lateral G (Left/Right) X 10", parent="y_axis_Gforce_and_oil")
-        
-        with dpg.child_window(tag="G-forces & Low Oil Pressure plot", show=False, border=False):
-            with dpg.plot(label="G-forces & Low Oil Pressure Events", height=-1, width=-1, crosshairs=True):
-                            
-                dpg.add_plot_legend()
-                
-                                
-                dpg.add_plot_axis(dpg.mvXAxis, label="<-- Turning Right  / Turning Left -->")
-                dpg.add_plot_axis(dpg.mvYAxis, label="<-- Breaking / Accelerating -->", tag="y_axis_Gforce_low_oil")
-
-                dpg.add_scatter_series(x=self.lat_g_low,
-                                       y=self.lon_g_low, 
-                                       tag = "Oil Pressure Low", 
-                                       label=f"Oil Pressure Low ({self.low_percent:.1f}%)", 
-                                       parent="y_axis_Gforce_low_oil"
-                                       )
-                
-                dpg.add_scatter_series(x=self.lat_g_normal, 
-                                       y=self.lon_g_normal, 
-                                       tag = "Oil Pressure Normal", 
-                                       label=f"Oil Pressure Normal ({self.normal_percent:.1f}%)", 
-                                       parent="y_axis_Gforce_low_oil"
-                                       )
-                
-                dpg.add_scatter_series(x=self.lat_g_high, 
-                                       y=self.lon_g_high, 
-                                       tag = "Oil Pressure High", 
-                                       label=f"Oil Pressure High ({self.high_percent:.1f}%)", 
-                                       parent="y_axis_Gforce_low_oil"
-                                       )             
-                   
-        
-        with dpg.child_window(tag="Rpm vs Oil Pressure plot", show=False, border = False):
-            with dpg.plot(label="Rpm vs Oil Pressure", height=-1, width=-1, crosshairs=True):
-                            
-                dpg.add_plot_legend()
-                
-                                
-                dpg.add_plot_axis(dpg.mvXAxis, label="RPM")
-                dpg.add_plot_axis(dpg.mvYAxis, label="Oil Pressure", tag="y_axis_rpm_vs_oil")
-                dpg.add_scatter_series(x=self.rpm, y=self.oil_pressure, label="Oil Pressure (PSI)", parent="y_axis_rpm_vs_oil")
-
-                dpg.add_line_series(x=self.oil_operating_RPM,
-                                    y=self.oil_operating_upper, 
-                                    tag="rpm vs oil upper",
-                                    label="Oil Pressure Upper Limit (PSI)", 
-                                    parent="y_axis_rpm_vs_oil"
-                                    )
-                
-                dpg.add_line_series(x=self.oil_operating_RPM, 
-                                    y=self.oil_operating_lower, 
-                                    tag="rpm vs oil lower",
-                                    label="Oil Pressure Lower Limit (PSI)", 
-                                    parent="y_axis_rpm_vs_oil"
-                                    )
-
-                
-        with dpg.child_window(tag="Oil Starvation distrobution Graph", show=False, border=False):
-            with dpg.plot(label="Oil Starvation Distrobution", height=-1, width=-1, crosshairs=True):
-                            
-                dpg.add_plot_legend()
-                
-
-                dpg.add_plot_axis(dpg.mvXAxis, label="Oil pressure excess")
-                dpg.add_plot_axis(
-                    dpg.mvYAxis,
-                    label="Percentage of starvation in Pressure Zone",
-                    tag="Starvation_percentage_axis",
-                )
-                dpg.add_bar_series(
-                    self.starvation_distrobution_keys,
-                    self.starvation_distrobution_percentages,
-                    parent="Starvation_percentage_axis",
-                    tag="Starvation Distrobution Bars",
-                    weight=6.0,
-                )
-                dpg.add_line_series(
-                    x = self.starvation_distrobution_keys, 
-                    y = self.starvation_distrobution_percentages,
-                    parent="Starvation_percentage_axis",
-                    tag="Starvation distrobution line",
-                )
-
-                
-
-        # Assigns colours for g-force ggplot.       
-        # RED - Low pressure
-        with dpg.theme() as red_theme:
-            with dpg.theme_component(dpg.mvScatterSeries):
-                dpg.add_theme_color(
-                    dpg.mvPlotCol_MarkerFill,
-                    (255, 0, 0, 255),
-                    category=dpg.mvThemeCat_Plots
-                )
-                dpg.add_theme_color(
-                    dpg.mvPlotCol_MarkerOutline,
-                    (255, 0, 0, 255),
-                    category=dpg.mvThemeCat_Plots
-                )
-        
-        # GREEN - Normal pressure
-        with dpg.theme() as green_theme:
-            with dpg.theme_component(dpg.mvScatterSeries):
-                dpg.add_theme_color(
-                        dpg.mvPlotCol_MarkerFill,
-                        (0, 255, 0, 255),
-                        category=dpg.mvThemeCat_Plots
-                )
-                dpg.add_theme_color(
-                    dpg.mvPlotCol_MarkerOutline,
-                    (0, 255, 0, 255),
-                    category=dpg.mvThemeCat_Plots
-                )
-        
-        # YELLOW - High pressure
-        with dpg.theme() as yellow_theme:
-            with dpg.theme_component(dpg.mvScatterSeries):
-                dpg.add_theme_color(
-                    dpg.mvPlotCol_MarkerFill,
-                    (143, 0, 255, 255),
-                    category=dpg.mvThemeCat_Plots
-                )
-                dpg.add_theme_color(
-                    dpg.mvPlotCol_MarkerOutline,
-                    (143, 0, 255, 255),
-                    category=dpg.mvThemeCat_Plots
-                )
-        
-        dpg.bind_item_theme("Oil Pressure Low", red_theme)
-        dpg.bind_item_theme("Oil Pressure Normal", green_theme)
-        dpg.bind_item_theme("Oil Pressure High", yellow_theme)
 
         

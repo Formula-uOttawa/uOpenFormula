@@ -44,7 +44,17 @@ class DataManager:
             text=True
         )
         return file
-    
+    def get_all_files(self):
+        """
+        Gets the files paths
+        Returns :
+             list : Files paths
+
+        """
+        paths = []
+        for dataset in self.datasets.values():
+            paths.append(dataset.path)
+        return paths
     def create_dataset(self):
         """
         creates datasets and gets the path to the file.
