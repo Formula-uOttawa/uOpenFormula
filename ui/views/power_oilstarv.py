@@ -25,6 +25,8 @@ class OilStarvationView:
         long_g_scaled (List): Longitudinal G-force data column from DataFrame X 10.
         rad_temp (List): Coolant Temperature data column from DataFrame.
         selected_ids_by_graph (Dict) : Stores the selected dataset IDs for each graph.
+        selected_dataset_ids(List) : Stores datasets' ID for each file selected and confirmed.
+        plotted_ids_by_graph (Dict) : Stores datasets' ID for each file that was plotted on the graph.
     """
 
     def __init__(self, DataManager):
@@ -55,63 +57,96 @@ class OilStarvationView:
         self.oil_operating_RPM = [0,1000,2000,3000,4000,6000,8000,10000,12000,14000]
 
     def update_graph(
-        self, selected_ids, tag, x_el, y_el, parent_el, *,
-        add_series, y_scale=1.0, calculated=None, label=None, **series_options,
+        self, selected_ids, tag_prefix, x_data_key, y_data_key, y_axis_tag, *,
+        add_series, y_scale=1.0, calculated=None, label=None,
     ):
-        previous_ids = self.plotted_ids_by_graph.get(tag, set())
+        """ 
+                Updates one plot series for ecah selected datasets and remove the one that are deselected.
+        
+                Args:
+                    selected_ids (List): Datasets' IDs for each file selected and confirmed.
+                    tag_prefix (String) : Prefix's tag to create a unqiue series tag.
+                    x_data_key(String) : CSV column name or calculated-data key for X values.
+                    y_data_key (String) : CSV column name or calculated-data key for Y values.
+                    y_axis_tag (String): Tag of the Y-axis that owns the plotted series.
+                    add_series (Callable): Dear PyGui function used to create a series.
+                    y_scale (Float): Multiplier applied to Y values read from a CSV column.
+                    calculated (dict, optional): values that are already calculated fo the dataset otherwise take from the CSV columns.
+                    label (String, optional): Text placed before the dataset name in the legend.
+                """
+        previous_ids = self.plotted_ids_by_graph.get(tag_prefix, set())
         current_ids = set(selected_ids)
 
         for dataset_id in previous_ids - current_ids:
-            series_tag = f"{tag}{dataset_id}"
+            series_tag = f"{tag_prefix}{dataset_id}"
             if dpg.does_item_exist(series_tag):
                 dpg.delete_item(series_tag)
 
         for dataset_id in selected_ids:
             dataset = self.DataManager.get_dataset(dataset_id)
-            series_tag = f"{tag}{dataset_id}"
+            series_tag = f"{tag_prefix}{dataset_id}"
 
             if calculated is None:
-                x = dataset.df[x_el].tolist()
-                y = (dataset.df[y_el] * y_scale).tolist()
+                x_values = dataset.df[x_data_key].tolist()
+                y_values = (dataset.df[y_data_key] * y_scale).tolist()
             else:
-                x = calculated[dataset_id][x_el]
-                y = calculated[dataset_id][y_el]
+                x_values = calculated[dataset_id][x_data_key]
+                y_values = calculated[dataset_id][y_data_key]
 
             if dpg.does_item_exist(series_tag):
-                dpg.set_value(series_tag, [x, y])
+                dpg.set_value(series_tag, [x_values, y_values])
             else:
                 series_label = f"{label} — {dataset.name}" if label else dataset.name
                 add_series(
-                    x=x, y=y, tag=series_tag, label=series_label,
-                    parent=parent_el, **series_options,
+                    x=x_values, y=y_values, tag=series_tag, label=series_label,
+                    parent=y_axis_tag
                 )
 
-        self.plotted_ids_by_graph[tag] = current_ids
+        self.plotted_ids_by_graph[tag_prefix] = current_ids
 
     def update_rpm_vs_oil(self, selected_ids):
+        """ 
+                        Plot RPM against oil pressure for each selected file.
+                
+                        Args:
+                            selected_ids (List): Datasets' IDs for each file selected and confirmed.
+        """
         self.update_graph(
             selected_ids=selected_ids, tag="oil_rpm_pressure_",
-            x_el="ECU RPM", y_el="ECU OIL P", parent_el="y_axis_rpm_vs_oil",
+            x_data_key="ECU RPM", y_data_key="ECU OIL P", y_axis_tag="y_axis_rpm_vs_oil",
             add_series=dpg.add_scatter_series, y_scale=14.504,
         )
 
     def update_gforces_and_oil(self, selected_ids):
+        """ 
+                Plot oil pressure and longitudinal and lateral G-forces over time for each selected file.
+                        
+                Args:
+                    selected_ids (List): Datasets' IDs for each file selected and confirmed.
+        """
         self.update_graph(
             selected_ids=selected_ids, tag="gforce_oil_",
-            x_el="Time", y_el="ECU OIL P", parent_el="y_axis_Gforce_and_oil",
+            x_data_key="Time", y_data_key="ECU OIL P", y_axis_tag="y_axis_Gforce_and_oil",
             add_series=dpg.add_line_series, y_scale=14.504, label="Oil pressure (PSI)",
         )
         self.update_graph(
             selected_ids=selected_ids, tag="gforce_longitudinal_",
-            x_el="Time", y_el="GPS LonAcc", parent_el="y_axis_Gforce_and_oil",
+            x_data_key="Time", y_data_key="GPS LonAcc", y_axis_tag="y_axis_Gforce_and_oil",
             add_series=dpg.add_line_series, y_scale=10, label="Longitudinal G × 10",
         )
         self.update_graph(
             selected_ids=selected_ids, tag="gforce_lateral_",
-            x_el="Time", y_el="GPS LatAcc", parent_el="y_axis_Gforce_and_oil",
+            x_data_key="Time", y_data_key="GPS LatAcc", y_axis_tag="y_axis_Gforce_and_oil",
             add_series=dpg.add_line_series, y_scale=10, label="Lateral G × 10",
         )
     def _get_oil_results(self, selected_ids, fields):
+        """ 
+                    Calculate oil-pressure results for each selected file and return the requested fields by dataset ID.
+                            
+                    Args:
+                        selected_ids (List): Datasets' IDs for each file selected and confirmed.
+                        fields (String) : Requested fields to keep for the graph.
+            """
         results = {}
 
         for dataset_id in selected_ids:
@@ -134,6 +169,12 @@ class OilStarvationView:
         return results
 
     def update_rpm_and_oil(self, selected_ids):
+        """ 
+                Plot RPM, oil pressure, coolant temperature, and pressure limits over time.
+                                
+                Args:
+                    selected_ids (List): Datasets' IDs for each file selected and confirmed.
+       """
         series = (
             ("rpm_time_", "rpm", "RPM"),
             ("oil_time_", "oil_p_scaled", "Oil pressure (PSI) × 100"),
@@ -147,12 +188,18 @@ class OilStarvationView:
 
         for tag, field, label in series:
             self.update_graph(
-                selected_ids=selected_ids, tag=tag, x_el="time",
-                y_el=field, parent_el="y_axis_rpm_and_oil",
+                selected_ids=selected_ids, tag=tag, x_data_key="time",
+                y_data_key=field, y_axis_tag="y_axis_rpm_and_oil",
                 add_series=dpg.add_line_series, calculated=results, label=label,
             )
 
     def update_low_oil_events(self, selected_ids):
+        """ 
+                Plot lateral and longitudinal G-forces grouped by oil pressure level for each selected file.
+                                        
+                Args:
+                    selected_ids (List): Datasets' IDs for each file selected and confirmed.
+               """
         series = (
             ("oil_low_", "lat_g_low", "lon_g_low", "Low pressure"),
             ("oil_normal_", "lat_g_normal", "lon_g_normal", "Normal pressure"),
@@ -163,27 +210,40 @@ class OilStarvationView:
 
         for tag, x, y, label in series:
             self.update_graph(
-                selected_ids=selected_ids, tag=tag, x_el=x,
-                y_el=y, parent_el="y_axis_Gforce_low_oil",
+                selected_ids=selected_ids, tag=tag, x_data_key=x,
+                y_data_key=y, y_axis_tag="y_axis_Gforce_low_oil",
                 add_series=dpg.add_scatter_series, calculated=results, label=label,
             )
 
     def update_oil_distribution(self, selected_ids):
+        """ 
+                Plot the percentage of samples in each oil-pressure excess range for each selected file.
+                                                
+                Args:
+                    selected_ids (List): Datasets' IDs for each file selected and confirmed.
+        """
         x = "starvation_distrobution_keys"
         y = "starvation_distrobution_percentages"
         results = self._get_oil_results(selected_ids, [x, y])
 
         self.update_graph(
-            selected_ids=selected_ids, tag="oil_distribution_bars_", x_el=x,
-            y_el=y, parent_el="Starvation_percentage_axis",
+            selected_ids=selected_ids, tag="oil_distribution_bars_", x_data_key=x,
+            y_data_key=y, y_axis_tag="Starvation_percentage_axis",
             add_series=dpg.add_bar_series, calculated=results, weight=6.0,
         )
         self.update_graph(
-            selected_ids=selected_ids, tag="oil_distribution_line_", x_el=x,
-            y_el=y, parent_el="Starvation_percentage_axis",
+            selected_ids=selected_ids, tag="oil_distribution_line_", x_data_key=x,
+            y_data_key=y, y_axis_tag="Starvation_percentage_axis",
             add_series=dpg.add_line_series, calculated=results,
         )
     def update_tab(self, graph, selected_ids):
+        """ 
+            Update the given graph and record which datasets it displays.
+                                                        
+            Args:
+                graph (String) : The graph that  we want to show.
+                selected_ids (List): Datasets' IDs for each file selected and confirmed.
+        """
         # Gives each graph tag its update method
         update_methods = {
             "Rpm vs Oil Pressure plot": self.update_rpm_vs_oil,
@@ -227,9 +287,6 @@ class OilStarvationView:
             parent_tag (String): Tag of the view window.
         """
         self.parent_tag = parent_tag
-             
-        dpg.add_text("Oil Starvation Analysis", parent=parent_tag)
-        dpg.add_separator(parent=parent_tag)
         dpg.add_text("Load a file to see data.",tag="oil_starvation_placeholder", parent=parent_tag) 
         
         with dpg.child_window(tag="Rpm vs Oil Pressure plot", show=False, border = False, parent=parent_tag):
