@@ -44,7 +44,7 @@ class DataManager:
             text=True
         )
         return file
-    def get_all_files(self):
+    def get_all_dataset_paths(self):
         """
         Gets the files paths
         Returns :
