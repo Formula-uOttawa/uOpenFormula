@@ -112,7 +112,7 @@ class OilStarvationView:
                             selected_ids (List): Datasets' IDs for each file selected and confirmed.
         """
         self.update_graph(
-            selected_ids=selected_ids, tag="oil_rpm_pressure_",
+            selected_ids=selected_ids, tag_prefix="oil_rpm_pressure_",
             x_data_key="ECU RPM", y_data_key="ECU OIL P", y_axis_tag="y_axis_rpm_vs_oil",
             add_series=dpg.add_scatter_series, y_scale=14.504,
         )
@@ -125,17 +125,17 @@ class OilStarvationView:
                     selected_ids (List): Datasets' IDs for each file selected and confirmed.
         """
         self.update_graph(
-            selected_ids=selected_ids, tag="gforce_oil_",
+            selected_ids=selected_ids, tag_prefix="gforce_oil_",
             x_data_key="Time", y_data_key="ECU OIL P", y_axis_tag="y_axis_Gforce_and_oil",
             add_series=dpg.add_line_series, y_scale=14.504, label="Oil pressure (PSI)",
         )
         self.update_graph(
-            selected_ids=selected_ids, tag="gforce_longitudinal_",
+            selected_ids=selected_ids, tag_prefix="gforce_longitudinal_",
             x_data_key="Time", y_data_key="GPS LonAcc", y_axis_tag="y_axis_Gforce_and_oil",
             add_series=dpg.add_line_series, y_scale=10, label="Longitudinal G × 10",
         )
         self.update_graph(
-            selected_ids=selected_ids, tag="gforce_lateral_",
+            selected_ids=selected_ids, tag_prefix="gforce_lateral_",
             x_data_key="Time", y_data_key="GPS LatAcc", y_axis_tag="y_axis_Gforce_and_oil",
             add_series=dpg.add_line_series, y_scale=10, label="Lateral G × 10",
         )
@@ -188,7 +188,7 @@ class OilStarvationView:
 
         for tag, field, label in series:
             self.update_graph(
-                selected_ids=selected_ids, tag=tag, x_data_key="time",
+                selected_ids=selected_ids, tag_prefix=tag, x_data_key="time",
                 y_data_key=field, y_axis_tag="y_axis_rpm_and_oil",
                 add_series=dpg.add_line_series, calculated=results, label=label,
             )
@@ -210,7 +210,7 @@ class OilStarvationView:
 
         for tag, x, y, label in series:
             self.update_graph(
-                selected_ids=selected_ids, tag=tag, x_data_key=x,
+                selected_ids=selected_ids, tag_prefix=tag, x_data_key=x,
                 y_data_key=y, y_axis_tag="y_axis_Gforce_low_oil",
                 add_series=dpg.add_scatter_series, calculated=results, label=label,
             )
@@ -227,12 +227,12 @@ class OilStarvationView:
         results = self._get_oil_results(selected_ids, [x, y])
 
         self.update_graph(
-            selected_ids=selected_ids, tag="oil_distribution_bars_", x_data_key=x,
+            selected_ids=selected_ids, tag_prefix="oil_distribution_bars_", x_data_key=x,
             y_data_key=y, y_axis_tag="Starvation_percentage_axis",
             add_series=dpg.add_bar_series, calculated=results, weight=6.0,
         )
         self.update_graph(
-            selected_ids=selected_ids, tag="oil_distribution_line_", x_data_key=x,
+            selected_ids=selected_ids, tag_prefix="oil_distribution_line_", x_data_key=x,
             y_data_key=y, y_axis_tag="Starvation_percentage_axis",
             add_series=dpg.add_line_series, calculated=results,
         )

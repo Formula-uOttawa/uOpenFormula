@@ -567,7 +567,7 @@ class HomePage:
                    Validate the checked files, save the selection, and update the active graph.
                
                     Args :
-                        checkboxes (Dict) : Links active view that stores the confirmed dataset IDs.
+                        checkboxes (Dict) : Maps active view that stores the confirmed dataset IDs.
                         view (Object) : Active view that stores the confirmed dataset IDs.
         """       
         selected_ids = []
@@ -630,7 +630,7 @@ class HomePage:
                     dpg.add_text("",tag="selection_error",color=(255, 100, 100, 255),pos=[20, error_y],)
                     buttons_y = error_y + 30
                     with dpg.group(horizontal=True, horizontal_spacing=12, pos=[214, buttons_y]):
-                             dpg.add_button(label="OK", width=80, callback=self.display_selection(checkboxes,view))
+                             dpg.add_button(label="OK", width=80, callback=lambda: self.display_selection(checkboxes, view))
                              dpg.add_button(label="Cancel", width=80, callback=lambda:dpg.delete_item("selection_file_popup"))
                     dpg.add_spacer(height=40)
         
