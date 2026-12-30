@@ -1,13 +1,8 @@
 import importlib
 import pkgutil
-import platform
-import tkinter as tk
-from random import randint
-from subprocess import check_output
-from sys import executable  # To run subprocess
-from tkinter import filedialog
-
 import dearpygui.dearpygui as dpg
+import ui.views as views_package
+from random import randint
 from treelib import Tree
 
 import ui.views as views_package
@@ -35,17 +30,36 @@ VIEW_MAP = _load_view_map()
 
 
 class HomePage:
-    """Stores the logic of the home and landing page gui. TODO do this docstring"""
+    """
+    The HomePage of the entire application and the logic handler for all UI.
 
-    file_path = ""
-    df = None
+    Attributes:
+        DataManager (DataManager): Saves the location of DataManager.
+        nav (Tree): The navigation tree.
+        theme_nav_active (DPG theme): Theme of nav buttons when active.
+        theme_nav_inactive (DPG theme): Theme of nav buttons when not active.
+        SWAPPABLE_WINDOWS (List): List of all windows create by navigation tree.
+        nav_stack (String): Current Root node.
+        views (List): Holds the tags of all current views created.
+        message (String): The message displayed on home view.
+
+    """
 
     SWAPPABLE_WINDOWS = []  # populated dynamically from tree
 
-    def __init__(self, importer):
-        self.importer = importer
+    def __init__(self, DataManager):
+        """
+        Saves DataManager path for future reference.
+
+        Args:
+            DataManager (DataManager): The DataManager object created in Runtime.
+        """
+        self.DataManager = DataManager
 
     def nav_themes(self):
+        """
+        Creates the Theme for Navigation Buttons
+        """
         # Active nav button highlighted
         with dpg.theme() as self.theme_nav_active:
             with dpg.theme_component(dpg.mvButton):
@@ -64,6 +78,10 @@ class HomePage:
                 dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, 6.0)
 
     def _build_nav_tree(self):
+        """
+        Creates the Navigation tree.
+        """
+
         self.nav = Tree()
         self.nav.create_node("Home", "home")
 
@@ -92,7 +110,7 @@ class HomePage:
         self.nav.create_node("Frequency analysis", "susp_freq", parent="susp")
         self.nav.create_node("Slip angle", "susp_slip", parent="susp")
 
-        self.nav.create_node("Raw Data", "raw_data", parent="home")
+        self.nav.create_node("Data Files", "datamanager_view", parent="home")
 
         # How we track the current state of the navbar. List gets appended with
         # entries as we go through the tree.
@@ -106,7 +124,9 @@ class HomePage:
         ]
 
     def push_nav(self, view_key):
-        """Drill into a child view, or select a leaf without redrawing sidebar."""
+        """
+        Drill into a child view, or select a leaf without redrawing sidebar.
+        """
         children = self.nav.children(view_key)
         is_leaf = len(children) == 0
 
@@ -120,14 +140,18 @@ class HomePage:
             self._switch_main_view(view_key)
 
     def pop_nav(self):
-        """Go up one level."""
+        """
+        Go up one level.
+        """
         if len(self.nav_stack) > 1:
             self.nav_stack.pop()
             self._refresh_sidebar()
             self._switch_main_view(self.nav_stack[-1])
 
     def _update_highlights(self, active_key):
-        """Highlight the active button among its siblings in the current sidebar."""
+        """
+        Highlight the active button among its siblings in the current sidebar.
+        """
         parent_key = self.nav_stack[-1]
         siblings = self.nav.children(parent_key)
 
@@ -142,7 +166,9 @@ class HomePage:
                 dpg.bind_item_theme(btn_tag, theme)
 
     def _switch_main_view(self, view_key):
-        """Show only the window matching view_key, hide all others."""
+        """
+        Show only the window matching view_key, hide all others.
+        """
 
         dpg.configure_item("home_view", show=(view_key == "home"))
 
@@ -151,11 +177,16 @@ class HomePage:
                 dpg.configure_item(win, show=(win == view_key))
 
     def _refresh_sidebar(self):
-        """Wipe and redraw sidebar contents for the current nav stack top."""
+        """
+        Wipe and redraw sidebar contents for the current nav stack top.
+        """
         dpg.delete_item("navbar", children_only=True)
         self._build_sidebar_for(self.nav_stack[-1])
 
     def _build_sidebar_for(self, view_key):
+        """
+        Builds the Navigation bar.
+        """
         node = self.nav.get_node(view_key)
         children = self.nav.children(view_key)
 
@@ -183,9 +214,9 @@ class HomePage:
             )
 
     def show_landing(self):
-        # Create the main window.
-
-        viewport_width = dpg.get_viewport_width()
+        """
+        Creates the Landing Page.
+        """
         viewport_height = dpg.get_viewport_height()
         vertical_padding = (viewport_height - 360) / 2
 
@@ -210,7 +241,7 @@ class HomePage:
                 with dpg.table_row():
                     dpg.add_spacer()
                     dpg.add_image(
-                        load_texture("assets/formula_logo.png"), height=233, width=699
+                        load_texture("Assets/formula_logo.png"), height=233, width=699
                     )
 
                 with dpg.table_row():
@@ -227,7 +258,7 @@ class HomePage:
                                 dpg.add_text("Load Project")
 
                             dpg.add_image_button(
-                                load_texture("assets/file_icon.png"),
+                                load_texture("Assets/file_icon.png"),
                                 tag="load_project_button",
                                 background_color=(0, 0, 0, 0),
                                 frame_padding=0,
@@ -244,7 +275,7 @@ class HomePage:
                                 dpg.add_text("New Project")
 
                             dpg.add_image_button(
-                                load_texture("assets/plus.png"),
+                                load_texture("Assets/plus.png"),
                                 tag="new_project_button",
                                 background_color=(0, 0, 0, 0),
                                 frame_padding=0,
@@ -264,11 +295,17 @@ class HomePage:
                     )
 
     def new_project(self):
+        """
+        Starts a new Project.
+        """
         # meant for future use
 
         self.load_project()
 
     def load_project(self):
+        """
+        Loads a project.
+        """
         # meant for future use
         self.load_file()
 
@@ -278,38 +315,45 @@ class HomePage:
         self.show_home()
 
     def load_file(self):
-        self.select_file_tk()
+        """ 
+        Creates a new dataset.
+        """
 
-    def select_file_tk(self):
+        self.new_dataset()
+
+    def load_new_data_file(self):
+        """
+        Creates a new dataset AFTER a project is started/loaded. (used by viewport menubar)
+        """
+
+        new_datasets = self.DataManager.create_dataset()
+        for dataset_id, dataset in new_datasets:
+
+            if dpg.does_item_exist("datamanager_view"):
+                self.views["datamanager_view"].add_file(dataset_id, dataset)
+
+        with dpg.window(width= 600, no_resize=True, no_move=True, no_collapse=True, modal=True):
+            dpg.add_spacer(height=40)
+            with dpg.group(horizontal=True):
+                message = f"Successfully imported {len(new_datasets)} file(s)!"
+                text_width = dpg.get_text_size(message)[0]
+                dpg.add_text( message, pos=[(600 - text_width) / 2, 70])
+                for i, (dataset_id, dataset) in enumerate(new_datasets):
+                    name_width = dpg.get_text_size(dataset.name)[0]
+                    dpg.add_text(dataset.name, pos=[(600 - name_width) / 2, 95 + i * 25])
+            dpg.add_spacer(height=40)
+
+    def new_dataset(self):
         """
         Select a file using native operating system UI.
         """
 
-        if platform.system() == "Windows":
-            self.file_path = self.windows_open_file()
-
-        elif platform.system() == "Darwin":
-            self.file_path = self.mac_open_file()
-
-        elif platform.system() == "Linux":
-            print("Running on Linux")
-
-        self.df = self.importer.import_and_validate(self.file_path)
-
-    def windows_open_file(self):
-        # TODO: move this to the new data manager view
-        root = tk.Tk()
-        root.withdraw()
-        file_path = filedialog.askopenfilename()
-        root.destroy()  # DO NOT DELETE EVER
-
-        return file_path
-
-    def mac_open_file(self):
-        file = check_output([executable, "./ui/get_file.py"])
-        return file.decode().strip()
-
+        self.DataManager.create_dataset()
+        
     def show_home(self):
+        """
+        Builds the main view with the navigation bar.
+        """
         self._build_nav_tree()
 
         self.views = {}
@@ -377,7 +421,7 @@ class HomePage:
             "Powered By Caffeine and Deadlines",
             "Designed By Sleep Deprived Students",
             "Now With 20% Fewer Crashes!",
-            "Run With Hopes And Dreams",
+            "Runs On Hopes And Dreams",
             "Built Different. Runs Slower",
             "Optimized For Developer Happiness",
             "Endurance? Never Heard Of Her",
@@ -415,6 +459,9 @@ class HomePage:
         return(messages[randint(0, len(messages)-1)])
 
     def make_home_view(self):
+        """
+        Creates the home view AFTER a project is started/loaded.
+        """
         with dpg.window(
                     label="Welcome to uOpenFormula",
                     tag="home_view",
@@ -428,13 +475,16 @@ class HomePage:
                 ):  
                     self.message = self.get_motm()
 
-                    dpg.add_image( load_texture("assets/formula_logo.png"), width=450, height=150, tag="home_logo")
+                    dpg.add_image( load_texture("Assets/formula_logo.png"), width=450, height=150, tag="home_logo")
 
                     dpg.add_text(self.message, tag="home_message")
                     dpg.bind_item_font("home_message", "Heading_font")
                     self.positon_motm()
     
     def positon_motm(self):
+        """
+        Centers the home view message
+        """
         window_width, window_height = dpg.get_item_rect_size("home_view")
         
         
@@ -464,6 +514,9 @@ class HomePage:
         dpg.set_item_pos("home_message", [text_x, start_y + 150 + gap])
 
     def resize_windows(self):
+        """
+        Resizes the windows associated with the views and any items inside the views.
+        """
         viewport_width = dpg.get_viewport_width()
         viewport_height = dpg.get_viewport_height()
 
@@ -482,6 +535,12 @@ class HomePage:
                     width=viewport_width - 219,
                     height=viewport_height - 67
                 )
+
+            view = self.views.get(window)
+
+            if view is not None and callable(getattr(view, "resize", None)):
+                view.resize()
+
 
 
         

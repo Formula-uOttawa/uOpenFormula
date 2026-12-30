@@ -18,6 +18,10 @@ Related to #.
 <!-- List in bullet points the changes you have made. -->
 - Change 1
 - Change 2
+  
+## How Does It Work?
+<!-- Tell Us How Your Code Works -->
+
 
 ## How to Test
 <!-- Include steps needed to test these changes. -->

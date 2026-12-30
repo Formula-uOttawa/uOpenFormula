@@ -1,9 +1,15 @@
 import dearpygui.dearpygui as dpg
 
 class AeroCoastdownView:
+    """
+    idk bro, this aint even done. idk why its here.
+    """
     
     def __init__(self, DataManager):
-        self.df = DataManager.df
+        """
+        Declares variables needed.
+        """
+        self.df = DataManager.get_dataset(0)
 
     def build(self, parent_tag):
         """Called once to populate the window."""
