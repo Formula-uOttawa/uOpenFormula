@@ -88,3 +88,11 @@ class DataManager:
         """
         self.brake_temps = temps
 
+    def get_datasets(self):
+        """
+        Gets the dataset
+        Returns :
+             dict : Datasets 
+
+        """
+        return self.datasets
